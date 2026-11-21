@@ -1,0 +1,9 @@
+# Go
+/code/bin/
+*.test
+*.out
+
+# エディタ・OS
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Hello!</title>
+</head>
+<body>
+<form action="/" method="post">
+  <p>誰に？ <input type="text" name="who" value="{{.Who}}"></p>
+  <p>言語は？
+    <select name="lang">
+    {{- range .Languages}}
+      <option value="{{.Code}}"{{if eq .Code $.Selected}} selected{{end}}>{{.Name}}</option>
+    {{- end}}
+    </select>
+  </p>
+  <input type="submit" value="Say Hello">
+</form>
+{{if .Who}}
+<p>{{.Greeting}}{{.Who}}!</p>
+{{end}}
+</body>
+</html>

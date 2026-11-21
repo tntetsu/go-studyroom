@@ -1,0 +1,21 @@
+<!DOCTYPE htm>
+<head>
+<meta charset="utf-8" />
+<title>memo</title>
+</head>
+<body>
+<h1>メモ</h1>
+<form action="/memo" method="POST">
+    <div>タイトル<br><textarea name="title" rows="1" cols="40"></textarea></div>
+    <div>内容<br><textarea name="body" rows="3" cols="40"></textarea></div>
+    <div><input type="submit" value="メモする"></div>
+</form>
+{{range .}}
+    <hr>
+    <p>タイトル：{{.Title}}</p>
+    <p>日時：{{.Date}}</p>
+    <p>内容：</p>
+    {{.Body}}
+{{end}}
+</body>
+</html>

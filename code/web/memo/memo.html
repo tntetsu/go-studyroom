@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>メモ</title>
+<style>
+  .body { white-space: pre-wrap; }  /* 本文の改行をそのまま表示する */
+  .error { color: #c00; }
+</style>
+</head>
+<body>
+<h1>メモ</h1>
+{{with .Error}}<p class="error">{{.}}</p>{{end}}
+<form action="/memo" method="post">
+  <div>タイトル<br><input type="text" name="title" size="40" maxlength="100" required></div>
+  <div>内容<br><textarea name="body" rows="3" cols="40" maxlength="2000"></textarea></div>
+  <div><input type="submit" value="メモする"></div>
+</form>
+{{range .Memos}}
+<hr>
+<p>タイトル：{{.Title}}</p>
+<p>日時：{{.Date.Format "2006-01-02 15:04:05"}}</p>
+<p>内容：</p>
+<div class="body">{{.Body}}</div>
+{{end}}
+</body>
+</html>

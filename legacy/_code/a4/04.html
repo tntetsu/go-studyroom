@@ -1,0 +1,25 @@
+<!DOCTYPE htm>
+<head>
+<meta charset="utf-8" />
+<title>Hello!</title>
+</head>
+<body>
+<form action="/" method="POST">
+    <p>誰に? <input type="text" name="who" /></p>
+    <p>言語は？
+    <select name="lang" size="1">
+        <option value="Hello,">English</option>
+        <option value="こんにちは，">Jananese</option>
+        <option value="你好 ">Chinese</option>
+        <option value="안녕하세요？">Korean</option>
+        <option value="Bonan tagon,">Esperanto</option>
+    </select>
+    </p>
+    <input type="submit" value="Say Hello" />
+</form>
+
+{{if .Who}}
+    <p>{{.Hello}} {{.Who|html}}!</p>
+{{end}}
+</body>
+</html>

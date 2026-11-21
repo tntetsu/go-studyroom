@@ -1,0 +1,62 @@
+# 改訂版のサンプルコード（code/）を検査する。
+name: Go
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: code
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          # go.mod の go 行は「最低限必要なバージョン」。CI では、
+          # セキュリティ修正を含む 1.27 系の最新版を使う。
+          go-version: '1.27.x'
+          check-latest: true
+          cache-dependency-path: code/go.sum
+
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "gofmt が必要なファイル:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      # staticcheck は go vet より多くの誤りや非推奨の書き方を見つける。
+      # 結果が日によって変わらないよう、版を固定する。
+      # このリポジトリには OS ごとのファイルがないので、Linux でだけ実行する。
+      - name: staticcheck
+        if: runner.os == 'Linux'
+        run: go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
+
+      - name: go build
+        run: go build ./...
+
+      - name: go test (race)
+        if: runner.os == 'Linux'
+        run: go test -race ./...
+
+      - name: go test
+        if: runner.os != 'Linux'
+        run: go test ./...
