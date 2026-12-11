@@ -1,7 +1,8 @@
 package main
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"io/fs"
 	"os"
@@ -66,12 +67,14 @@ func (s *Store) Add(m Memo) error {
 
 // save は memos を path に保存する。
 // 一時ファイルに書いてから名前を変えるので、書き込みの途中で止まっても
-// 元のファイルが壊れない。
+// 元のファイルが壊れない。ただし os.Rename のドキュメントにあるとおり、
+// Unix 以外の OS では、名前の変更そのものは不可分な（途中の状態が見えない）操作ではない。
 func save(path string, memos []Memo) error {
-	data, err := json.MarshalIndent(memos, "", "  ")
+	data, err := json.Marshal(memos, jsontext.WithIndent("  ")) // 人が読めるように字下げする
 	if err != nil {
 		return err
 	}
+	data = append(data, '\n')
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".memo-*.json")
 	if err != nil {
 		return err

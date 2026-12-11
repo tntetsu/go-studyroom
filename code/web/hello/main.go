@@ -8,6 +8,9 @@
 //     練習用のサーバをほかのコンピュータに公開しない。
 //   - fmt.Fprintf(w, "...%s", パス) はそのままだと HTML として解釈されうるので、
 //     Content-Type を text/plain にする。
+//   - http.HandleFunc（パッケージ全体で共有される http.DefaultServeMux に登録する）ではなく、
+//     http.NewServeMux で作ったマルチプレクサに登録する。どのハンドラが登録されているかが
+//     このファイルだけで分かり、ほかのパッケージが登録したハンドラが混ざらない。
 package main
 
 import (
@@ -26,7 +29,8 @@ func main() {
 	addr := flag.String("addr", "localhost:8080", "待ち受けるアドレス")
 	flag.Parse()
 
-	http.HandleFunc("/", helloHandler)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", helloHandler)
 	log.Printf("http://%s/ で待ち受けます", *addr)
-	log.Fatal(http.ListenAndServe(*addr, nil))
+	log.Fatal(http.ListenAndServe(*addr, mux))
 }

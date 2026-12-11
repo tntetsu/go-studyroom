@@ -10,8 +10,10 @@
 //     Store 型にまとめ、ミューテックスで守る（store.go）。
 //   - XSS: html/template を使い、入力された文字列は必ずエスケープして出力する。
 //     本文の改行は <br /> に置き換えず、CSS の white-space: pre-wrap で表示する。
-//   - 保存: 追加のたびに JSON ファイルへ保存する。独自の形式にしないので、
+//   - 保存: 追加のたびに JSON ファイルへ保存する（encoding/json/v2）。独自の形式にしないので、
 //     タイトルに改行を含めてもファイルが壊れない。
+//   - CSRF: ほかのサイトのページから送られた POST を http.CrossOriginProtection で拒否する。
+//     データを変える処理は POST だけで受け付け、GET では何も変えない。
 //   - 終了: Ctrl-C（シグナル）で、処理中のリクエストを終えてから止まる
 //     （http.Server.Shutdown）。URL にアクセスしてサーバを止める仕組みは作らない。
 //   - 入力の検査: タイトルが空のメモや、極端に大きいリクエストを受け付けない。
@@ -24,6 +26,7 @@ import (
 	"flag"
 	"html/template"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -49,19 +52,25 @@ type app struct {
 	now   func() time.Time // 現在時刻（テストで差し替える）
 }
 
-func (a *app) routes() *http.ServeMux {
+// routes は、メモアプリのすべてのリクエストを受け付けるハンドラを返す。
+func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", a.list) // {$} は「/ ちょうど」だけに一致する
 	mux.HandleFunc("POST /memo", a.add)
-	return mux
+	// ほかのサイトから送られた POST などを 403 Forbidden で拒否する（Go 1.25 以降）
+	return http.NewCrossOriginProtection().Handler(mux)
 }
 
+// listPage は一覧のページのテンプレートに渡すデータ。
+// 入力に誤りがあったときは、利用者が書き直せるように、入力された値も渡す。
 type listPage struct {
 	Memos []Memo
 	Error string
+	Title string // 入力されたタイトル（誤りがあったとき）
+	Body  string // 入力された本文（誤りがあったとき）
 }
 
-func (a *app) list(w http.ResponseWriter, r *http.Request) {
+func (a *app) list(w http.ResponseWriter, _ *http.Request) {
 	a.render(w, http.StatusOK, listPage{Memos: a.store.List()})
 }
 
@@ -81,13 +90,13 @@ func (a *app) add(w http.ResponseWriter, r *http.Request) {
 		msg = "タイトルを入力してください"
 	case strings.ContainsAny(title, "\r\n"):
 		msg = "タイトルに改行は使えません"
-	case utf8.RuneCountInString(title) > maxTitle:
+	case utf8.RuneCountInString(title) > maxTitle: // 文字数は Unicode のコードポイント（rune）の数で数える
 		msg = "タイトルが長すぎます"
 	case utf8.RuneCountInString(body) > maxBody:
 		msg = "本文が長すぎます"
 	}
 	if msg != "" {
-		a.render(w, http.StatusBadRequest, listPage{Memos: a.store.List(), Error: msg})
+		a.render(w, http.StatusBadRequest, listPage{Memos: a.store.List(), Error: msg, Title: title, Body: body})
 		return
 	}
 
@@ -109,6 +118,26 @@ func (a *app) render(w http.ResponseWriter, code int, p listPage) {
 	}
 }
 
+// serve は ln で srv を動かす。ctx がキャンセルされたら、新しい接続の受け付けをやめ、
+// 処理中のリクエストが終わるのを最大 timeout まで待ってから戻る。
+//
+// Shutdown を呼ぶと Serve はすぐに http.ErrServerClosed を返すが、その時点では
+// 処理中のリクエストはまだ終わっていない。そこで、Shutdown を呼んだゴルーチンから
+// 結果を受け取り、Shutdown が終わるまで待ってから戻る。
+func serve(ctx context.Context, srv *http.Server, ln net.Listener, timeout time.Duration) error {
+	shutdownDone := make(chan error, 1)
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		shutdownDone <- srv.Shutdown(shutdownCtx)
+	}()
+	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return <-shutdownDone
+}
+
 func main() {
 	addr := flag.String("addr", "localhost:8080", "待ち受けるアドレス")
 	file := flag.String("file", "memo.json", "メモを保存するファイル")
@@ -119,22 +148,18 @@ func main() {
 		log.Fatal("メモファイルを読めません: ", err)
 	}
 	a := &app{store: store, now: time.Now}
-	srv := &http.Server{Addr: *addr, Handler: a.routes()}
+	srv := &http.Server{Handler: a.routes()}
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		log.Fatal(err)
+	}
 
-	// Ctrl-C で ctx がキャンセルされたら、処理中のリクエストを待ってから止める。
+	// Ctrl-C で ctx がキャンセルされたら、処理中のリクエストを終えてから止める。
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := srv.Shutdown(shutdownCtx); err != nil {
-			log.Println("終了処理に失敗:", err)
-		}
-	}()
 
 	log.Printf("http://%s/ で待ち受けます（メモは %s に保存）", *addr, *file)
-	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+	if err := serve(ctx, srv, ln, 5*time.Second); err != nil {
 		log.Fatal(err)
 	}
 	log.Println("終了しました")

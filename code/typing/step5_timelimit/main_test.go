@@ -92,3 +92,25 @@ func TestPlayEcho(t *testing.T) {
 		}
 	})
 }
+
+// TestPlayKeyAtDeadline は、期限ちょうどに届いたキーは判定せず、時間切れにすることを確かめる。
+// 期限の知らせとキーが同時に届くと、select はどちらを選ぶか決まっていない。
+// どちらが選ばれても時間切れになるはず。
+func TestPlayKeyAtDeadline(t *testing.T) {
+	for range 20 { // select の選び方は実行ごとに変わるので、何度か試す
+		synctest.Test(t, func(t *testing.T) {
+			pr, pw := io.Pipe()
+			defer pw.Close()
+			shownAfter := time.Duration(len([]rune(text))) * defaultConfig.interval
+			go func() {
+				time.Sleep(shownAfter + defaultConfig.limit) // ちょうど期限の時刻に入力する
+				_, _ = pw.Write([]byte(text + "\r"))
+			}()
+			scr := textbox.NewScreen(&bytes.Buffer{})
+			got, err := play(t.Context(), pr, scr, defaultConfig)
+			if got != timeout || err != nil {
+				t.Fatalf("play = (%v, %v), want (%v, nil)", got, err, timeout)
+			}
+		})
+	}
+}

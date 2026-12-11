@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 	"testing"
@@ -21,13 +22,23 @@ func TestSortSort(t *testing.T) {
 	}
 }
 
-func TestSortStableFunc(t *testing.T) {
-	r := contest()
-	slices.SortStableFunc(r, func(a, b Team) int { return b.Score() - a.Score() })
-	var got []string
-	for _, team := range r {
-		got = append(got, team.Hello())
+// TestSortStableAndSlices は、sort.Stable と slices.SortStableFunc が同じ順に並べることと、
+// 同点のチームが元の順序のまま並ぶことを確かめる。
+func TestSortStableAndSlices(t *testing.T) {
+	hellos := func(r Ranking) []string {
+		var s []string
+		for _, team := range r {
+			s = append(s, team.Hello())
+		}
+		return s
 	}
+	r1 := contest()
+	sort.Stable(r1)
+	r2 := contest()
+	slices.SortStableFunc(r2, func(a, b Team) int {
+		return cmp.Compare(b.Score(), a.Score()) // b と a を逆にして降順
+	})
+
 	want := []string{
 		"こんにちは、チャネル研究会です。",    // 910点（元の順序で先）
 		"こんにちは、インターフェイサーズです。", // 910点
@@ -36,8 +47,11 @@ func TestSortStableFunc(t *testing.T) {
 		"どうも、社会人チームのデファー商会です。",
 		"こんにちは、スライス同好会です。",
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("並び順 = %q, want %q", got, want)
+	if got := hellos(r1); !slices.Equal(got, want) {
+		t.Errorf("sort.Stable の並び順 = %q, want %q", got, want)
+	}
+	if got := hellos(r2); !slices.Equal(got, want) {
+		t.Errorf("slices.SortStableFunc の並び順 = %q, want %q", got, want)
 	}
 }
 

@@ -1,7 +1,8 @@
 // step4_rawmode は、端末を「1文字ずつ入力」（raw モード）にして、Enter を待たずに判定する。
 //
 // 端末の設定は golang.org/x/term で変える。term.MakeRaw は元の状態を返すので、
-// それを term.Restore に渡せば確実に元へ戻せる。Windows でも動く。
+// それを term.Restore に渡せば、プログラムを始める前の設定に戻せる。
+// golang.org/x/term には Windows 向けの実装もある。
 // stty コマンドを呼んで設定を変え、決まった設定（stty sane など）で戻す方法もあるが、
 // stty のない OS では動かず、元と違う設定に戻ってしまうこともある
 // （たとえば、終了後に Backspace キーが効かなくなる）。
@@ -99,7 +100,10 @@ func run() int {
 	scr := textbox.Std()
 	defer func() {
 		scr.ShowCursor()
-		_ = term.Restore(fd, oldState) // 保存しておいた元の状態に戻す
+		// 保存しておいた元の状態に戻す。戻せなかったときは、そのことを知らせる
+		if err := term.Restore(fd, oldState); err != nil {
+			fmt.Fprintln(os.Stderr, "端末の設定を戻せませんでした:", err)
+		}
 		fmt.Println()
 	}()
 	scr.HideCursor()

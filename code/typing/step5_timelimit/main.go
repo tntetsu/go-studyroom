@@ -32,6 +32,11 @@
 //   - キー入力のゴルーチンは、送信するときに ctx.Done() も select で待つ。
 //     受け取る相手がいなくなっても送信で止まらない。
 //   - play から戻る前に sync.WaitGroup で表示のゴルーチンの終了を待つ。
+//   - 時間切れは、Ticker の回数ではなく期限（deadline）で判定する。Ticker は受け取る側が
+//     遅いと知らせを間引くことがあるので、回数を数えると時間がずれうる。期限には
+//     time.Timer で知らせを受け、キーを判定する前にも期限を過ぎていないか確かめる
+//     （select は、複数の case が同時に選べるとき、起きた順ではなくランダムに選ぶため）。
+//     Ticker は残り時間の表示を更新するためだけに使う。
 package main
 
 import (
@@ -102,7 +107,8 @@ type ProblemBox struct {
 }
 
 // Play は問題文を interval ごとに1文字ずつ表示する。
-// 表示し終えたら done を close する。ctx がキャンセルされたら途中でやめる。
+// 表示し終えたら done を close する。1文字表示するたびに ctx のキャンセルを確かめ、
+// キャンセルされていれば表示を途中でやめる。
 func (pb *ProblemBox) Play(ctx context.Context, interval time.Duration, done chan<- struct{}) {
 	pb.Clear()
 	ticker := time.NewTicker(interval)
@@ -128,9 +134,11 @@ type keyEvent struct {
 // readKeys は in から1文字ずつ読み、keys に送る。
 // 読み込みでエラーになったら、それを送って終わる。
 //
-// ReadRune は入力があるまで止まり、途中で止める手段がない。そのため、
+// ReadRune は入力があるまで止まり、ctx をキャンセルしても途中で戻らない。そのため、
 // ゲームが終わったあともこのゴルーチンは次のキー入力（またはプログラムの終了）まで残る。
-// ただし送信では ctx.Done() も待つので、受け取る相手がいなくても止まり続けることはない。
+// キーが押されなければ残り続けるので、play を何度も呼ぶプログラムでは、このゴルーチンがたまる。
+// 送信では ctx.Done() も待つので、キーが押されたあと、受け取る相手がいないまま
+// 送信で止まり続けることはない。
 func readKeys(ctx context.Context, in io.Reader, keys chan<- keyEvent) {
 	br := bufio.NewReader(in)
 	for {
@@ -169,13 +177,23 @@ func play(ctx context.Context, in io.Reader, scr *textbox.Screen, cfg config) (r
 	go readKeys(ctx, in, keys) // 止められないので WaitGroup では待たない（readKeys の説明を参照）
 
 	var (
-		i         int              // 次に入力すべき文字の位置
-		tick      <-chan time.Time // 表示し終えるまでは nil（nil チャネルの受信は永久に待つので、select で選ばれない）
-		remaining = cfg.limit
+		i        int              // 次に入力すべき文字の位置
+		deadline time.Time        // 時間切れになる時刻
+		timeUp   <-chan time.Time // 期限の知らせ。表示し終えるまでは nil（nil チャネルの受信は永久に待つので、select で選ばれない）
+		tick     <-chan time.Time // 残り時間の表示を更新する知らせ。これも表示し終えるまでは nil
 	)
+	// expired は、カウントダウンが始まっていて、期限を過ぎていれば true を返す。
+	expired := func() bool {
+		return timeUp != nil && !time.Now().Before(deadline)
+	}
 	showRemaining := func() {
+		remaining := time.Until(deadline)
 		countdown.Clear()
 		countdown.Puts(fmt.Sprintf("あと%d秒", (remaining+time.Second-1)/time.Second))
+	}
+	showTimeout := func() {
+		countdown.Clear()
+		countdown.Puts("時間切れ！")
 	}
 
 	for {
@@ -185,16 +203,22 @@ func play(ctx context.Context, in io.Reader, scr *textbox.Screen, cfg config) (r
 
 		case <-shown: // 問題文を表示し終えた。ここからカウントダウンを始める
 			shown = nil // close されたチャネルは何度でも受信できてしまうので、以後は選ばれないようにする
+			deadline = time.Now().Add(cfg.limit)
+			timer := time.NewTimer(cfg.limit)
+			defer timer.Stop()
+			timeUp = timer.C
 			ticker := time.NewTicker(cfg.tick)
 			defer ticker.Stop()
 			tick = ticker.C
 			showRemaining()
 
+		case <-timeUp:
+			showTimeout()
+			return timeout, nil
+
 		case <-tick:
-			remaining -= cfg.tick
-			if remaining <= 0 {
-				countdown.Clear()
-				countdown.Puts("時間切れ！")
+			if expired() { // 期限の知らせより先に、この case が選ばれることがある
+				showTimeout()
 				return timeout, nil
 			}
 			showRemaining()
@@ -202,6 +226,10 @@ func play(ctx context.Context, in io.Reader, scr *textbox.Screen, cfg config) (r
 		case ev := <-keys:
 			if ev.err != nil {
 				return interrupted, ev.err
+			}
+			if expired() { // 期限を過ぎてから届いたキーは判定しない
+				showTimeout()
+				return timeout, nil
 			}
 			scr.Bell()
 			r := ev.r
@@ -241,7 +269,10 @@ func run() int {
 	scr := textbox.Std()
 	defer func() {
 		scr.ShowCursor()
-		_ = term.Restore(fd, oldState)
+		if err := term.Restore(fd, oldState); err != nil {
+			// 戻せなかったことを知らせる。端末は「stty sane」などで手で戻せる
+			fmt.Fprintln(os.Stderr, "端末の設定を戻せませんでした:", err)
+		}
 		fmt.Println()
 	}()
 	scr.HideCursor()

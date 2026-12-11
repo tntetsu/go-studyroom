@@ -72,12 +72,16 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func newMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/{$}", handler) // パスが / ちょうどのときだけ。/favicon.ico などは 404 にする
+	return mux
+}
+
 func main() {
 	addr := flag.String("addr", "localhost:8080", "待ち受けるアドレス")
 	flag.Parse()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", handler)
 	log.Printf("http://%s/ で待ち受けます", *addr)
-	log.Fatal(http.ListenAndServe(*addr, mux))
+	log.Fatal(http.ListenAndServe(*addr, newMux()))
 }

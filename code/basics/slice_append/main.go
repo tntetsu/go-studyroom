@@ -14,15 +14,6 @@ func Squares(n int) []int {
 	return s
 }
 
-// showGrowth は、append のたびに len と cap を表示する。
-func showGrowth() {
-	var s []int // nil スライス。len も cap も0
-	for i := range 10 {
-		s = append(s, i)
-		fmt.Printf("len=%2d cap=%2d\n", len(s), cap(s))
-	}
-}
-
 // showSharing は、スライスの一部を取り出したスライスが、元と同じ配列を指すことを示す。
 func showSharing() {
 	a := []int{0, 1, 2, 3, 4}
@@ -42,6 +33,13 @@ func showSharing() {
 
 func main() {
 	fmt.Println(Squares(5))
-	showGrowth()
+
+	// append のたびに len と cap を表示する。
+	var s []int // nil スライス。len も cap も0
+	for i := range 10 {
+		s = append(s, i)
+		fmt.Printf("len=%2d cap=%2d\n", len(s), cap(s))
+	}
+
 	showSharing()
 }

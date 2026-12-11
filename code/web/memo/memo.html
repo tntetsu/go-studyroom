@@ -12,8 +12,8 @@
 <h1>メモ</h1>
 {{with .Error}}<p class="error">{{.}}</p>{{end}}
 <form action="/memo" method="post">
-  <div>タイトル<br><input type="text" name="title" size="40" maxlength="100" required></div>
-  <div>内容<br><textarea name="body" rows="3" cols="40" maxlength="2000"></textarea></div>
+  <div>タイトル<br><input type="text" name="title" size="40" maxlength="100" required value="{{.Title}}"></div>
+  <div>内容<br><textarea name="body" rows="3" cols="40" maxlength="2000">{{.Body}}</textarea></div>
   <div><input type="submit" value="メモする"></div>
 </form>
 {{range .Memos}}

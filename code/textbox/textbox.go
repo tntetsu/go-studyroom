@@ -2,10 +2,11 @@
 //
 // 特徴:
 //
-//   - 複数のゴルーチンから同時に使っても安全です。端末（Screen）ごとに
-//     ミューテックスを1つ持ち、出力とカーソル位置の更新をまとめて守ります。
+//   - 同じ Screen とその上の TextBox は、複数のゴルーチンから同時に使っても安全です。
+//     Screen ごとにミューテックスを1つ持ち、出力とカーソル位置の更新をまとめて守ります。
+//     ただし、別の Screen や、ほかのコードから同じ出力先へ書き込む場合は守れません。
 //   - 出力先は io.Writer なので、テストでは bytes.Buffer に書けます。
-//   - 全角文字の幅を golang.org/x/text/width で判定します。
+//   - 文字の幅は、golang.org/x/text/width で簡易的に判定します（RuneWidth を参照）。
 //   - Puts は領域の右端で折り返します。
 //
 // 座標は左上を原点 (0,0) とし、x が列、y が行です。
@@ -26,6 +27,8 @@ const esc = "\x1b"
 
 // Screen は文字を表示する端末です。
 // Screen とその上の TextBox のメソッドは、複数のゴルーチンから同時に呼んでも安全です。
+// 守れるのはこの Screen を通した出力だけで、別の Screen などから同じ出力先へ
+// 書き込む場合は守れません。
 type Screen struct {
 	mu sync.Mutex // w への出力と、この Screen 上の全 TextBox のカーソル位置を守る
 	w  io.Writer
@@ -94,6 +97,7 @@ func Clear() { std.Clear() }
 func Move(x, y int) { std.Move(x, y) }
 
 // TextBox は画面上の矩形領域です。領域内のカーソル位置を持ちます。
+// New または Screen.NewBox で作ります。ゼロ値は出力先を持たないので使えません。
 type TextBox struct {
 	scr        *Screen
 	x, y, w, h int // 画面上の位置と大きさ
@@ -148,7 +152,7 @@ func (tb *TextBox) PutRune(r rune) {
 
 // Puts はカーソル位置から文字列 str を表示し、カーソルを進めます。
 // 領域の右端に来たら次の行の先頭へ、最後の行の右端に来たら先頭の行へ折り返します。
-// 文字列全体を1回で出力するので、他のゴルーチンの出力と混ざりません。
+// 文字列全体を1回で出力するので、同じ Screen を使うほかのゴルーチンの出力が途中に割り込みません。
 func (tb *TextBox) Puts(str string) {
 	tb.scr.mu.Lock()
 	defer tb.scr.mu.Unlock()
@@ -182,9 +186,11 @@ func (tb *TextBox) newline() {
 	tb.cy = (tb.cy + 1) % tb.h
 }
 
-// RuneWidth は文字 r を端末に表示したときの幅（1 または 2 カラム）を返します。
-// 東アジアの文字幅で「全角」「広」とされる文字を2カラムとします。
+// RuneWidth は、文字 r を端末に表示したときの幅を、1 または 2 カラムとして簡易的に返します。
+// 東アジアの文字幅で「全角」「広」とされる文字を2カラム、それ以外を1カラムとします。
 // 「曖昧」とされる文字（○ や ギリシャ文字など）は端末の設定によって幅が変わるため、1カラムとみなします。
+// 英数字と一般的な日本語を表示するためのもので、結合文字（単独では幅0）、制御文字、
+// 複数の rune で1文字になる絵文字などは正しく扱いません。
 func RuneWidth(r rune) int {
 	switch width.LookupRune(r).Kind() {
 	case width.EastAsianWide, width.EastAsianFullwidth:

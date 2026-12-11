@@ -45,3 +45,23 @@ func TestUnknownLanguage(t *testing.T) {
 		t.Errorf("code = %d, body = %s", code, body)
 	}
 }
+
+func TestRoutes(t *testing.T) {
+	mux := newMux()
+	for _, tt := range []struct {
+		method, path string
+		code         int
+	}{
+		{"GET", "/", 200},  // GET の本文はフォームとして読まない
+		{"POST", "/", 400}, // 知らない言語コード（xx）
+		{"GET", "/favicon.ico", 404},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(tt.method, tt.path, strings.NewReader("lang=xx"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		mux.ServeHTTP(rec, req)
+		if rec.Code != tt.code {
+			t.Errorf("%s %s = %d, want %d", tt.method, tt.path, rec.Code, tt.code)
+		}
+	}
+}

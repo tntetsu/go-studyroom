@@ -7,19 +7,19 @@
 //     Effective Go の「Getters」にある慣習。
 //   - 追加のメソッドを持つかどうかを、具体的な型ではなく、
 //     小さなインターフェースへの型アサーションで調べる。
-//   - sort.Sort に加えて、Go 1.21 で入った slices.SortStableFunc でも並べ替える。
+//   - 並べ替えは、sort.Interface を実装して sort.Stable で行う。インターフェースを
+//     満たす型を標準ライブラリに渡す例として示す。新しく書くコードでは、Go 1.21 で入った
+//     slices.SortStableFunc に比較関数を渡すほうが簡単（テストで同じ結果になることを確かめる）。
 package main
 
 import (
-	"cmp"
 	"fmt"
-	"slices"
 	"sort"
 )
 
 // Team は、コンテストに参加したチームが共通に持つメソッドの集まり。
 // Go のインターフェースは「実装します」と宣言しなくても、
-// メソッドがそろっていれば自動的に満たされる（ダックタイピング）。
+// メソッドがそろっていれば自動的に満たされる。
 type Team interface {
 	Hello() string // あいさつ
 	Score() int    // 得点
@@ -103,17 +103,10 @@ func contest() Ranking {
 
 func main() {
 	r := contest()
-
-	// 方法1: sort.Interface を実装して sort.Sort で並べ替える。
-	// sort.Sort は安定ではないので、同点のチームの順序は保証されない。
-	sort.Sort(r)
-
-	// 方法2: slices.SortStableFunc に比較関数を渡す（Go 1.21 以降）。
-	// 安定な並べ替えなので、同点のチームは元の順序のまま。こちらが今の書き方。
-	r = contest()
-	slices.SortStableFunc(r, func(a, b Team) int {
-		return cmp.Compare(b.Score(), a.Score()) // b と a を逆にして降順
-	})
+	// Ranking は sort.Interface を満たすので、sort パッケージの関数に渡せる。
+	// sort.Stable は安定な並べ替えなので、同点のチームは元の順序のまま並ぶ。
+	// （sort.Sort は安定ではないので、同点のチームの順序は保証されない。）
+	sort.Stable(r)
 
 	for i, t := range r {
 		fmt.Printf("%d位 %4d点: %s\n", i+1, t.Score(), introduce(t))
